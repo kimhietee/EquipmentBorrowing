@@ -244,3 +244,54 @@ At application startup (`App.axaml.cs` -> `InfrastructureSetup.InitializeDatabas
 ## 6. Activity 4 Use Case & Traceability Documentation
 
 See [docs/Activity4-Documentation.md](docs/Activity4-Documentation.md) for the updated Use Case Diagram, Use Case Catalog (`UC-01`–`UC-33`), and Traceability & Verification Evidence Matrix (`A01`–`A19`).
+
+---
+
+# Laboratory Activity 5 - API Integration and Acceptance Testing
+
+**Student (Solo):** Tee, Kim Hie F. (`2024302101`)  
+**Baseline Submission:** `lab4-submitted` (`1d29049`)  
+**Completed Submission Tag:** `lab5-submitted`  
+
+## 1. Solution Architecture & Separation of Concerns
+
+In Activity 5, the application architecture evolves into a decoupled Client-Server model:
+- **`EquipmentBorrowing.Api`:** ASP.NET Core REST API exposing 16 endpoints (`API-01` through `API-16`) under `/api/v1`. It hosts the Application layer and EF Core Infrastructure (`EquipmentBorrowingDbContext`) connected to PostgreSQL. It also provides automatic OpenAPI contract generation at `/openapi/v1.json` and controlled data reset at `POST /api/v1/testing/reset`.
+- **`EquipmentBorrowing.Desktop`:** Avalonia MVVM Desktop application refactored to act strictly as an asynchronous HTTP client via `IEquipmentBorrowingApiClient`. All direct project references to `EquipmentBorrowing.Infrastructure`, EF Core, Npgsql, and SQL connection strings have been completely removed.
+- **`EquipmentBorrowing.Tests`:** Complete test suite including unit tests, disposable PostgreSQL integration tests, and full end-to-end acceptance tests `T01`–`T08` executed via `WebApplicationFactory`.
+
+## 2. Running the System
+
+### Step 1: Start the Web API
+From terminal:
+```powershell
+dotnet run --project src/EquipmentBorrowing.Api
+```
+The API starts on `http://localhost:5112` and hosts:
+- OpenAPI Documentation: `http://localhost:5112/openapi/v1.json`
+- Controlled Dataset Reset: `POST http://localhost:5112/api/v1/testing/reset`
+- Health Check: `GET http://localhost:5112/api/v1/testing/health`
+
+### Step 2: Start the Desktop Application
+In a separate terminal (or Visual Studio instance):
+```powershell
+dotnet run --project src/EquipmentBorrowing.Desktop
+```
+The Desktop application loads configuration from `appsettings.json` (`Api:BaseUrl`: `http://localhost:5112`). If the API is unreachable at startup, the window displays an informative banner with a **Retry Connection** button without crashing.
+
+## 3. Automated Acceptance Tests (`T01`–`T08`)
+
+Run the complete test suite:
+```powershell
+dotnet test
+```
+All 19 tests (including all 8 acceptance tests `T01` through `T08`) execute automatically against the controlled dataset (`S1`–`S4`, `E1`–`E7`) with benchmark clock date `2026-11-10`.
+
+## 4. Documentation and Traceability Matrix
+
+See [docs/Activity5-Documentation.md](docs/Activity5-Documentation.md) for:
+- Implementation Baseline Record
+- Complete API Endpoint Catalog (`API-01` to `API-16`)
+- API-to-Use-Case Traceability Matrix
+- Test Execution Records (`T01`–`T08`) with observed results and verification evidence.
+
