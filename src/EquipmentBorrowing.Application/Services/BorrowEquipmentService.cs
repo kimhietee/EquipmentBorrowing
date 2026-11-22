@@ -12,6 +12,7 @@ public class BorrowEquipmentService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPersistenceExceptionClassifier _classifier;
     private readonly int _maxActiveBorrowingsPerStudent;
+    private readonly Func<DateTime> _clock;
 
     public BorrowEquipmentService(
         IStudentRepository studentRepository,
@@ -19,7 +20,8 @@ public class BorrowEquipmentService
         IBorrowingRepository borrowingRepository,
         IUnitOfWork unitOfWork,
         int maxActiveBorrowingsPerStudent = 3,
-        IPersistenceExceptionClassifier? classifier = null)
+        IPersistenceExceptionClassifier? classifier = null,
+        Func<DateTime>? clock = null)
     {
         _studentRepository = studentRepository;
         _equipmentRepository = equipmentRepository;
@@ -27,6 +29,7 @@ public class BorrowEquipmentService
         _unitOfWork = unitOfWork;
         _maxActiveBorrowingsPerStudent = maxActiveBorrowingsPerStudent;
         _classifier = classifier ?? DefaultPersistenceExceptionClassifier.Instance;
+        _clock = clock ?? (() => DateTime.Now);
     }
 
     public Task<BorrowResult> BorrowAsync(
@@ -47,7 +50,7 @@ public class BorrowEquipmentService
         if (equipmentId <= 0)
             return BorrowResult.Fail("Please select a valid equipment item.");
 
-        var checkoutTime = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
+        var checkoutTime = DateTime.SpecifyKind(_clock(), DateTimeKind.Unspecified);
         var normalizedExpected = expectedReturnDate.HasValue
             ? DateTime.SpecifyKind(expectedReturnDate.Value, DateTimeKind.Unspecified)
             : (DateTime?)null;
@@ -117,7 +120,7 @@ public class BorrowEquipmentService
         if (equipmentIds.Distinct().Count() != equipmentIds.Count)
             return ServiceResult<IReadOnlyList<Borrowing>>.Validation("Duplicate equipment items are not allowed in a multi-item checkout.");
 
-        var checkoutTime = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
+        var checkoutTime = DateTime.SpecifyKind(_clock(), DateTimeKind.Unspecified);
         var normalizedExpected = expectedReturnDate.HasValue
             ? DateTime.SpecifyKind(expectedReturnDate.Value, DateTimeKind.Unspecified)
             : (DateTime?)null;

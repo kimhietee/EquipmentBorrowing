@@ -10,17 +10,20 @@ public class ReturnEquipmentService
     private readonly IEquipmentRepository _equipmentRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPersistenceExceptionClassifier _classifier;
+    private readonly Func<DateTime> _clock;
 
     public ReturnEquipmentService(
         IBorrowingRepository borrowingRepository,
         IEquipmentRepository equipmentRepository,
         IUnitOfWork unitOfWork,
-        IPersistenceExceptionClassifier? classifier = null)
+        IPersistenceExceptionClassifier? classifier = null,
+        Func<DateTime>? clock = null)
     {
         _borrowingRepository = borrowingRepository;
         _equipmentRepository = equipmentRepository;
         _unitOfWork = unitOfWork;
         _classifier = classifier ?? DefaultPersistenceExceptionClassifier.Instance;
+        _clock = clock ?? (() => DateTime.Now);
     }
 
     public async Task<ReturnResult> ReturnAsync(int borrowingId, CancellationToken cancellationToken = default)
@@ -40,7 +43,7 @@ public class ReturnEquipmentService
                 if (borrowing.Status == BorrowingStatus.Returned)
                     return ServiceResult<Borrowing>.Validation("This borrowing has already been returned.");
 
-                var returnedAt = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
+                var returnedAt = DateTime.SpecifyKind(_clock(), DateTimeKind.Unspecified);
                 if (returnedAt.Date < borrowing.DateBorrowed.Date)
                     return ServiceResult<Borrowing>.Validation("Return date cannot precede the checkout date.");
 
