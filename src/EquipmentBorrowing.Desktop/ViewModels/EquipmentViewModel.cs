@@ -3,8 +3,6 @@ using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using EquipmentBorrowing.Application.Models;
-using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Desktop.Services;
 using EquipmentBorrowing.Domain;
 
@@ -12,7 +10,7 @@ namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class EquipmentViewModel : ViewModelBase
 {
-    private readonly IOperationScopeRunner _scopeRunner;
+    private readonly IEquipmentBorrowingApiClient _apiClient;
 
     public ObservableCollection<Equipment> EquipmentList { get; } = new();
     public ObservableCollection<Student> Students { get; } = new();
@@ -35,9 +33,9 @@ public partial class EquipmentViewModel : ViewModelBase
     [ObservableProperty] private string? statusMessage;
     [ObservableProperty] private bool isUnknownOutcome;
 
-    public EquipmentViewModel(IOperationScopeRunner scopeRunner)
+    public EquipmentViewModel(IEquipmentBorrowingApiClient apiClient)
     {
-        _scopeRunner = scopeRunner;
+        _apiClient = apiClient;
     }
 
     partial void OnShowOnlyAvailableChanged(bool value) => _ = LoadAsync();
@@ -68,17 +66,16 @@ public partial class EquipmentViewModel : ViewModelBase
 
         try
         {
-            var equipmentResult = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<System.Collections.Generic.List<Equipment>>>(
-                svc => svc.GetEquipmentCatalogAsync(ShowOnlyAvailable));
-
-            var studentsResult = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<System.Collections.Generic.List<Student>>>(
-                svc => svc.GetStudentsAsync());
+            var equipmentResult = await _apiClient.GetEquipmentAsync(ShowOnlyAvailable ? true : null);
+            var studentsResult = await _apiClient.GetStudentsAsync();
 
             if (!equipmentResult.Success)
             {
                 EquipmentList.Clear();
                 HasError = true;
-                ErrorMessage = equipmentResult.Message;
+                ErrorMessage = equipmentResult.IsUnreachable
+                    ? "API is unreachable. Ensure the API is running at the configured address and click Retry."
+                    : (equipmentResult.IsServerError ? $"Server/Database error: {equipmentResult.Message}" : equipmentResult.Message);
                 return;
             }
 
@@ -113,7 +110,9 @@ public partial class EquipmentViewModel : ViewModelBase
             else if (!studentsResult.Success)
             {
                 HasError = true;
-                ErrorMessage = studentsResult.Message;
+                ErrorMessage = studentsResult.IsUnreachable
+                    ? "API is unreachable while loading students."
+                    : studentsResult.Message;
             }
         }
         finally
@@ -137,16 +136,14 @@ public partial class EquipmentViewModel : ViewModelBase
             return;
         }
 
-        var result = await _scopeRunner.RunAsync<BorrowEquipmentService, BorrowResult>(
-            svc => svc.BorrowAsync(
-                SelectedStudent.Id,
-                SelectedEquipment.Id,
-                ExpectedReturnDate?.DateTime));
+        var result = await _apiClient.CreateBorrowingAsync(
+            SelectedStudent.Id,
+            SelectedEquipment.Id,
+            ExpectedReturnDate?.DateTime ?? DateTime.Today.AddDays(7));
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
-        if (result.Success || result.Status == OperationStatus.ConflictOrMissing)
+        if (result.Success || result.IsConflict)
             await LoadAsync();
     }
 
@@ -154,21 +151,19 @@ public partial class EquipmentViewModel : ViewModelBase
     private async Task RegisterEquipmentAsync()
     {
         IsUnknownOutcome = false;
-        var result = await _scopeRunner.RunAsync<EquipmentManagementService, ServiceResult<Equipment>>(
-            svc => svc.RegisterEquipmentAsync(
-                EquipmentIdentifierInput,
-                EquipmentNameInput,
-                EquipmentDescriptionInput));
+        var result = await _apiClient.RegisterEquipmentAsync(
+            EquipmentIdentifierInput,
+            EquipmentNameInput,
+            EquipmentDescriptionInput);
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
         if (result.Success)
         {
             ClearForm();
             await LoadAsync();
         }
-        else if (result.Status == OperationStatus.ConflictOrMissing)
+        else if (result.IsConflict)
         {
             await LoadAsync();
         }
@@ -185,17 +180,15 @@ public partial class EquipmentViewModel : ViewModelBase
         }
 
         var selectedId = SelectedEquipment.Id;
-        var result = await _scopeRunner.RunAsync<EquipmentManagementService, ServiceResult<Equipment>>(
-            svc => svc.UpdateEquipmentAsync(
-                selectedId,
-                EquipmentIdentifierInput,
-                EquipmentNameInput,
-                EquipmentDescriptionInput));
+        var result = await _apiClient.UpdateEquipmentAsync(
+            selectedId,
+            EquipmentIdentifierInput,
+            EquipmentNameInput,
+            EquipmentDescriptionInput);
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
-        if (result.Success || result.Status == OperationStatus.ConflictOrMissing)
+        if (result.Success || result.IsConflict)
             await LoadAsync();
     }
 

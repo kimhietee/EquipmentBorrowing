@@ -3,8 +3,6 @@ using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using EquipmentBorrowing.Application.Models;
-using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Desktop.Services;
 using EquipmentBorrowing.Domain;
 
@@ -12,7 +10,7 @@ namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class StudentsViewModel : ViewModelBase
 {
-    private readonly IOperationScopeRunner _scopeRunner;
+    private readonly IEquipmentBorrowingApiClient _apiClient;
 
     public ObservableCollection<Student> Students { get; } = new();
 
@@ -29,9 +27,9 @@ public partial class StudentsViewModel : ViewModelBase
     [ObservableProperty] private string? statusMessage;
     [ObservableProperty] private bool isUnknownOutcome;
 
-    public StudentsViewModel(IOperationScopeRunner scopeRunner)
+    public StudentsViewModel(IEquipmentBorrowingApiClient apiClient)
     {
-        _scopeRunner = scopeRunner;
+        _apiClient = apiClient;
     }
 
     partial void OnSelectedStudentChanged(Student? value)
@@ -61,14 +59,15 @@ public partial class StudentsViewModel : ViewModelBase
         try
         {
             var previousId = SelectedStudent?.Id;
-            var result = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<Student>>>(
-                svc => svc.GetStudentsAsync());
+            var result = await _apiClient.GetStudentsAsync();
 
             if (!result.Success)
             {
                 Students.Clear();
                 HasError = true;
-                ErrorMessage = result.Message;
+                ErrorMessage = result.IsUnreachable
+                    ? "API is unreachable. Ensure the API is running at the configured address and click Retry."
+                    : (result.IsServerError ? $"Server/Database error: {result.Message}" : result.Message);
                 return;
             }
 
@@ -100,18 +99,16 @@ public partial class StudentsViewModel : ViewModelBase
     private async Task RegisterStudentAsync()
     {
         IsUnknownOutcome = false;
-        var result = await _scopeRunner.RunAsync<StudentManagementService, ServiceResult<Student>>(
-            svc => svc.RegisterStudentAsync(StudentNumberInput, StudentNameInput, StudentContactInput));
+        var result = await _apiClient.RegisterStudentAsync(StudentNumberInput, StudentNameInput, StudentContactInput);
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
         if (result.Success)
         {
             ClearForm();
             await LoadAsync();
         }
-        else if (result.Status == OperationStatus.ConflictOrMissing)
+        else if (result.IsConflict)
         {
             await LoadAsync();
         }
@@ -128,13 +125,11 @@ public partial class StudentsViewModel : ViewModelBase
         }
 
         var studentId = SelectedStudent.Id;
-        var result = await _scopeRunner.RunAsync<StudentManagementService, ServiceResult<Student>>(
-            svc => svc.UpdateStudentAsync(studentId, StudentNumberInput, StudentNameInput, StudentContactInput));
+        var result = await _apiClient.UpdateStudentAsync(studentId, StudentNumberInput, StudentNameInput, StudentContactInput);
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
-        if (result.Success || result.Status == OperationStatus.ConflictOrMissing)
+        if (result.Success || result.IsConflict)
             await LoadAsync();
     }
 
@@ -154,13 +149,11 @@ public partial class StudentsViewModel : ViewModelBase
         }
 
         var studentId = SelectedStudent.Id;
-        var result = await _scopeRunner.RunAsync<StudentManagementService, ServiceResult<Student>>(
-            svc => svc.SetBorrowingEligibilityAsync(studentId, isAllowed));
+        var result = await _apiClient.SetStudentEligibilityAsync(studentId, isAllowed);
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
-        if (result.Success || result.Status == OperationStatus.ConflictOrMissing)
+        if (result.Success || result.IsConflict)
             await LoadAsync();
     }
 

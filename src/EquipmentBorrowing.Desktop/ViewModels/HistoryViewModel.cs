@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EquipmentBorrowing.Application.Models;
-using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Desktop.Services;
 using EquipmentBorrowing.Domain;
 
@@ -13,7 +12,7 @@ namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class HistoryViewModel : ViewModelBase
 {
-    private readonly IOperationScopeRunner _scopeRunner;
+    private readonly IEquipmentBorrowingApiClient _apiClient;
     private CancellationTokenSource? _studentHistoryCts;
     private CancellationTokenSource? _equipmentHistoryCts;
 
@@ -38,9 +37,9 @@ public partial class HistoryViewModel : ViewModelBase
     [ObservableProperty] private string? equipmentHistoryErrorMessage;
     [ObservableProperty] private bool isEquipmentHistoryEmpty;
 
-    public HistoryViewModel(IOperationScopeRunner scopeRunner)
+    public HistoryViewModel(IEquipmentBorrowingApiClient apiClient)
     {
-        _scopeRunner = scopeRunner;
+        _apiClient = apiClient;
     }
 
     partial void OnSelectedStudentChanged(Student? value)
@@ -61,14 +60,18 @@ public partial class HistoryViewModel : ViewModelBase
 
         try
         {
-            var studentsResult = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<Student>>>(
-                svc => svc.GetStudentsAsync());
-            var equipmentResult = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<Equipment>>>(
-                svc => svc.GetEquipmentCatalogAsync(availableOnly: false));
+            var studentsResult = await _apiClient.GetStudentsAsync();
+            var equipmentResult = await _apiClient.GetEquipmentAsync(availableOnly: false);
 
             if (!studentsResult.Success || !equipmentResult.Success)
             {
-                SubjectErrorMessage = !studentsResult.Success ? studentsResult.Message : equipmentResult.Message;
+                bool isUnreach = studentsResult.IsUnreachable || equipmentResult.IsUnreachable;
+                bool isServer = studentsResult.IsServerError || equipmentResult.IsServerError;
+                var msg = !studentsResult.Success ? studentsResult.Message : equipmentResult.Message;
+
+                SubjectErrorMessage = isUnreach
+                    ? "API is unreachable. Ensure the API is running and click Retry."
+                    : (isServer ? $"Server/Database error: {msg}" : msg);
                 return;
             }
 
@@ -133,8 +136,7 @@ public partial class HistoryViewModel : ViewModelBase
 
         try
         {
-            var result = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<BorrowingRecordDetails>>>(
-                svc => svc.GetStudentHistoryAsync(studentId, token));
+            var result = await _apiClient.GetStudentBorrowingHistoryAsync(studentId, token);
 
             if (token.IsCancellationRequested)
                 return;
@@ -142,7 +144,9 @@ public partial class HistoryViewModel : ViewModelBase
             if (!result.Success)
             {
                 HasStudentHistoryError = true;
-                StudentHistoryErrorMessage = result.Message;
+                StudentHistoryErrorMessage = result.IsUnreachable
+                    ? "API is unreachable."
+                    : result.Message;
                 return;
             }
 
@@ -179,8 +183,7 @@ public partial class HistoryViewModel : ViewModelBase
 
         try
         {
-            var result = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<BorrowingRecordDetails>>>(
-                svc => svc.GetEquipmentHistoryAsync(equipmentId, token));
+            var result = await _apiClient.GetEquipmentBorrowingHistoryAsync(equipmentId, token);
 
             if (token.IsCancellationRequested)
                 return;
@@ -188,7 +191,9 @@ public partial class HistoryViewModel : ViewModelBase
             if (!result.Success)
             {
                 HasEquipmentHistoryError = true;
-                EquipmentHistoryErrorMessage = result.Message;
+                EquipmentHistoryErrorMessage = result.IsUnreachable
+                    ? "API is unreachable."
+                    : result.Message;
                 return;
             }
 

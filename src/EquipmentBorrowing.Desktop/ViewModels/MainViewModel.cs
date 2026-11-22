@@ -2,24 +2,26 @@
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using EquipmentBorrowing.Desktop.Services;
 
 namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class MainViewModel : ViewModelBase
 {
+    private readonly IEquipmentBorrowingApiClient _apiClient;
     private readonly EquipmentViewModel _equipmentViewModel;
     private readonly MultiCheckoutViewModel _multiCheckoutViewModel;
     private readonly BorrowingsViewModel _borrowingsViewModel;
     private readonly BorrowingSearchViewModel _borrowingSearchViewModel;
     private readonly HistoryViewModel _historyViewModel;
     private readonly StudentsViewModel _studentsViewModel;
-    private Func<Task<bool>>? _retryInitialization;
 
     [ObservableProperty] private ViewModelBase currentPage;
     [ObservableProperty] private bool hasStartupWarning;
     [ObservableProperty] private string? startupWarningMessage;
 
     public MainViewModel(
+        IEquipmentBorrowingApiClient apiClient,
         EquipmentViewModel equipmentViewModel,
         MultiCheckoutViewModel multiCheckoutViewModel,
         BorrowingsViewModel borrowingsViewModel,
@@ -27,6 +29,7 @@ public partial class MainViewModel : ViewModelBase
         HistoryViewModel historyViewModel,
         StudentsViewModel studentsViewModel)
     {
+        _apiClient = apiClient;
         _equipmentViewModel = equipmentViewModel;
         _multiCheckoutViewModel = multiCheckoutViewModel;
         _borrowingsViewModel = borrowingsViewModel;
@@ -36,20 +39,17 @@ public partial class MainViewModel : ViewModelBase
         currentPage = _equipmentViewModel;
     }
 
-    public void ConfigureStartupState(bool initialized, string? warningMessage, Func<Task<bool>> retryInitialization)
+    public void ConfigureStartupState(bool isConnected, string? warningMessage)
     {
-        _retryInitialization = retryInitialization;
-        HasStartupWarning = !initialized;
+        HasStartupWarning = !isConnected;
         StartupWarningMessage = warningMessage;
     }
 
     [RelayCommand]
     private async Task RetryDatabaseInitAsync()
     {
-        if (_retryInitialization is null)
-            return;
-
-        if (await _retryInitialization())
+        var health = await _apiClient.CheckHealthAsync();
+        if (health.Success)
         {
             HasStartupWarning = false;
             StartupWarningMessage = null;
@@ -58,7 +58,9 @@ public partial class MainViewModel : ViewModelBase
         else
         {
             HasStartupWarning = true;
-            StartupWarningMessage = "PostgreSQL is still unavailable. Verify the database service is running and try again.";
+            StartupWarningMessage = health.IsUnreachable
+                ? "API is still unreachable. Ensure the API is running at the configured address and click Retry."
+                : $"API reported an error: {health.Message}";
         }
     }
 

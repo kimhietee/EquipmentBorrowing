@@ -4,14 +4,13 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EquipmentBorrowing.Application.Models;
-using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Desktop.Services;
 
 namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class BorrowingsViewModel : ViewModelBase
 {
-    private readonly IOperationScopeRunner _scopeRunner;
+    private readonly IEquipmentBorrowingApiClient _apiClient;
 
     public ObservableCollection<ActiveBorrowingDetails> ActiveBorrowings { get; } = new();
 
@@ -23,9 +22,9 @@ public partial class BorrowingsViewModel : ViewModelBase
     [ObservableProperty] private string? statusMessage;
     [ObservableProperty] private bool isUnknownOutcome;
 
-    public BorrowingsViewModel(IOperationScopeRunner scopeRunner)
+    public BorrowingsViewModel(IEquipmentBorrowingApiClient apiClient)
     {
-        _scopeRunner = scopeRunner;
+        _apiClient = apiClient;
     }
 
     [RelayCommand]
@@ -38,14 +37,15 @@ public partial class BorrowingsViewModel : ViewModelBase
 
         try
         {
-            var result = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<ActiveBorrowingDetails>>>(
-                svc => svc.GetActiveBorrowingsAsync());
+            var result = await _apiClient.GetActiveBorrowingsAsync();
 
             if (!result.Success)
             {
                 ActiveBorrowings.Clear();
                 HasError = true;
-                ErrorMessage = result.Message;
+                ErrorMessage = result.IsUnreachable
+                    ? "API is unreachable. Ensure the API is running at the configured address and click Retry."
+                    : (result.IsServerError ? $"Server/Database error: {result.Message}" : result.Message);
                 return;
             }
 
@@ -72,13 +72,11 @@ public partial class BorrowingsViewModel : ViewModelBase
         }
 
         var borrowingId = SelectedBorrowing.BorrowingId;
-        var result = await _scopeRunner.RunAsync<ReturnEquipmentService, ReturnResult>(
-            svc => svc.ReturnAsync(borrowingId));
+        var result = await _apiClient.ReturnBorrowingAsync(borrowingId);
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
-        if (result.Success || result.Status == OperationStatus.ConflictOrMissing)
+        if (result.Success || result.IsConflict)
             await LoadAsync();
     }
 }

@@ -5,8 +5,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using EquipmentBorrowing.Application.Models;
-using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Desktop.Services;
 using EquipmentBorrowing.Domain;
 
@@ -14,7 +12,7 @@ namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class MultiCheckoutViewModel : ViewModelBase
 {
-    private readonly IOperationScopeRunner _scopeRunner;
+    private readonly IEquipmentBorrowingApiClient _apiClient;
 
     public ObservableCollection<Student> Students { get; } = new();
     public ObservableCollection<Equipment> CatalogEquipment { get; } = new();
@@ -31,9 +29,9 @@ public partial class MultiCheckoutViewModel : ViewModelBase
     [ObservableProperty] private string? statusMessage;
     [ObservableProperty] private bool isUnknownOutcome;
 
-    public MultiCheckoutViewModel(IOperationScopeRunner scopeRunner)
+    public MultiCheckoutViewModel(IEquipmentBorrowingApiClient apiClient)
     {
-        _scopeRunner = scopeRunner;
+        _apiClient = apiClient;
     }
 
     [RelayCommand]
@@ -45,15 +43,19 @@ public partial class MultiCheckoutViewModel : ViewModelBase
 
         try
         {
-            var studentsResult = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<Student>>>(
-                svc => svc.GetStudentsAsync());
-            var equipmentResult = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<Equipment>>>(
-                svc => svc.GetEquipmentCatalogAsync(availableOnly: false));
+            var studentsResult = await _apiClient.GetStudentsAsync();
+            var equipmentResult = await _apiClient.GetEquipmentAsync(availableOnly: false);
 
             if (!studentsResult.Success || !equipmentResult.Success)
             {
                 HasError = true;
-                ErrorMessage = !studentsResult.Success ? studentsResult.Message : equipmentResult.Message;
+                bool isUnreach = studentsResult.IsUnreachable || equipmentResult.IsUnreachable;
+                bool isServer = studentsResult.IsServerError || equipmentResult.IsServerError;
+                var msg = !studentsResult.Success ? studentsResult.Message : equipmentResult.Message;
+
+                ErrorMessage = isUnreach
+                    ? "API is unreachable. Ensure the API is running at the configured address and click Retry."
+                    : (isServer ? $"Server/Database error: {msg}" : msg);
                 return;
             }
 
@@ -114,21 +116,19 @@ public partial class MultiCheckoutViewModel : ViewModelBase
         }
 
         var itemIds = SelectedItems.Select(e => e.Id).ToList();
-        var result = await _scopeRunner.RunAsync<BorrowEquipmentService, ServiceResult<IReadOnlyList<Borrowing>>>(
-            svc => svc.CheckoutMultipleAsync(
-                SelectedStudent.Id,
-                itemIds,
-                ExpectedReturnDate?.DateTime));
+        var result = await _apiClient.CheckoutMultipleAsync(
+            SelectedStudent.Id,
+            itemIds,
+            ExpectedReturnDate?.DateTime ?? DateTime.Today.AddDays(7));
 
         StatusMessage = result.Message;
-        IsUnknownOutcome = result.IsUnknownOutcome;
 
         if (result.Success)
         {
             SelectedItems.Clear();
             await LoadAsync();
         }
-        else if (result.Status == OperationStatus.ConflictOrMissing)
+        else if (result.IsConflict)
         {
             await LoadAsync();
         }

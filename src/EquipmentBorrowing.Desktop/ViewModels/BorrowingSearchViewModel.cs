@@ -6,14 +6,13 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EquipmentBorrowing.Application.Models;
-using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Desktop.Services;
 
 namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class BorrowingSearchViewModel : ViewModelBase
 {
-    private readonly IOperationScopeRunner _scopeRunner;
+    private readonly IEquipmentBorrowingApiClient _apiClient;
     private CancellationTokenSource? _searchCts;
 
     public ObservableCollection<BorrowingRecordDetails> Results { get; } = new();
@@ -32,9 +31,9 @@ public partial class BorrowingSearchViewModel : ViewModelBase
     [ObservableProperty] private string? errorMessage;
     [ObservableProperty] private bool isEmpty;
 
-    public BorrowingSearchViewModel(IOperationScopeRunner scopeRunner)
+    public BorrowingSearchViewModel(IEquipmentBorrowingApiClient apiClient)
     {
-        _scopeRunner = scopeRunner;
+        _apiClient = apiClient;
     }
 
     [RelayCommand]
@@ -58,8 +57,7 @@ public partial class BorrowingSearchViewModel : ViewModelBase
                 SelectedSortField,
                 SelectedSortDirection);
 
-            var result = await _scopeRunner.RunAsync<BorrowingQueryService, ServiceResult<List<BorrowingRecordDetails>>>(
-                svc => svc.SearchBorrowingsAsync(query, token));
+            var result = await _apiClient.SearchBorrowingsAsync(query, token);
 
             if (token.IsCancellationRequested)
                 return;
@@ -68,7 +66,9 @@ public partial class BorrowingSearchViewModel : ViewModelBase
             {
                 Results.Clear();
                 HasError = true;
-                ErrorMessage = result.Message;
+                ErrorMessage = result.IsUnreachable
+                    ? "API is unreachable. Ensure the API is running and click Retry."
+                    : (result.IsServerError ? $"Server/Database error: {result.Message}" : result.Message);
                 return;
             }
 
