@@ -295,3 +295,40 @@ See [docs/Activity5-Documentation.md](docs/Activity5-Documentation.md) for:
 - API-to-Use-Case Traceability Matrix
 - Test Execution Records (`T01`–`T08`) with observed results and verification evidence.
 
+---
+
+# Laboratory Activity 6 - Automated Verification and Regression Testing
+
+**Student (Solo):** Tee, Kim Hie F. (`2024302101`)  
+**Baseline Submission:** `lab5-submitted` (`c9a1a47`)  
+**Completed Submission Tag:** `lab6-submitted`  
+
+## 1. Test Infrastructure and Isolated PostgreSQL Fixtures
+
+- **Test Project:** `tests/EquipmentBorrowing.Tests/EquipmentBorrowing.Tests.csproj` (xUnit + `Microsoft.AspNetCore.Mvc.Testing`).
+- **Disposable Database Isolation:** `Lab6TestFixture` (`[Collection("Lab6Postgres")]`) creates, migrates, and drops an isolated PostgreSQL database (`equipment_borrowing_lab6`), leaving your main `equipment_borrowing` database untouched.
+- **Deterministic Date (`D = 2026-11-10`):** Configured via `BenchmarkClockDate` and reset before every scenario/subcase via `POST /api/v1/testing/reset` (`S1`–`S4`, `E1`–`E7`) with independent fresh `DbContext` readbacks (`CreateFreshDbContext()`).
+- **Secrets Protection:** PostgreSQL credentials are read from .NET User Secrets (`79c0898e-6498-434e-b445-f26d621c2941`) or `ConnectionStrings__Default` and never committed to Git.
+
+## 2. Running the Automated Verification and Regression Suite
+
+Run all 45 automated tests (Lab 1–4 unit/PostgreSQL tests, Lab 5 `T01`–`T08`, and all 22 Lab 6 scenarios `TC6-U01`–`U16` + `TC6-E01`–`E08` + OpenAPI & Desktop client checks):
+```powershell
+dotnet test
+```
+
+Run only the Lab 6 automated verification suite:
+```powershell
+dotnet test --filter "FullyQualifiedName~Lab6"
+```
+
+## 3. Manual Checks (`MA6-01`, `MA6-02`) and Documentation
+
+See [docs/Activity6-Documentation.md](docs/Activity6-Documentation.md) for:
+- Implementation Baseline Record (`lab5-submitted` -> `lab6-submitted`)
+- Requirements Traceability Matrix (`UC-01`–`UC-09`, `UC-12`–`UC-16`) and `API-01`–`API-16` HTTP Coverage Table
+- Test Execution Record for all 22 automated objectives (`TC6-U01`–`U16`, `TC6-E01`–`E08`) and manual checks (`MA6-01`, `MA6-02`)
+- Defect and Regression Evidence (`DEF-01` and `DEF-02`, caught in `eef1bed`, fixed in `c8bf12d`, verified 45/45 passing)
+- Limits of test doubles, automated results, and manual evidence.
+
+
