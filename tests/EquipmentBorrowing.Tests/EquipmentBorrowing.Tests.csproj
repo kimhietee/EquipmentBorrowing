@@ -20,6 +20,7 @@
     <ProjectReference Include="..\..\src\EquipmentBorrowing.Domain\EquipmentBorrowing.Domain.csproj" />
     <ProjectReference Include="..\..\src\EquipmentBorrowing.Infrastructure\EquipmentBorrowing.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\EquipmentBorrowing.Api\EquipmentBorrowing.Api.csproj" />
+    <ProjectReference Include="..\..\src\EquipmentBorrowing.Desktop\EquipmentBorrowing.Desktop.csproj" />
   </ItemGroup>
 
   <ItemGroup>
