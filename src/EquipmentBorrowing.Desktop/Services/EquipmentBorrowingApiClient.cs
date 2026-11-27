@@ -11,7 +11,8 @@ public record ClientResult<T>(
     T? Data,
     string Message,
     HttpStatusCode? StatusCode = null,
-    bool IsUnreachable = false)
+    bool IsUnreachable = false,
+    bool IsUnknownOutcome = false)
 {
     public bool IsServerError => StatusCode == HttpStatusCode.InternalServerError;
     public bool IsConflict => StatusCode == HttpStatusCode.Conflict;
@@ -22,10 +23,13 @@ public record ClientResult<T>(
         => new(true, data, message, HttpStatusCode.OK);
 
     public static ClientResult<T> HttpError(HttpStatusCode statusCode, string message)
-        => new(false, default, message, statusCode, false);
+        => new(false, default, message, statusCode, false, false);
 
     public static ClientResult<T> Unreachable(string message = "API server is unreachable. Please verify the API is running and try again.")
-        => new(false, default, message, null, true);
+        => new(false, default, message, null, true, false);
+
+    public static ClientResult<T> UnknownOutcome(string message = "Connection was lost while awaiting confirmation. The commit outcome is unknown — do not automatically retry; refresh and verify current state before retrying.")
+        => new(false, default, message, null, false, true);
 }
 
 public interface IEquipmentBorrowingApiClient
@@ -122,7 +126,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
             {
                 var d = await response.Content.ReadFromJsonAsync<ApiEquipmentDto>(JsonOptions, cancellationToken);
                 return new Equipment(d!.Id, d.EquipmentCode, d.Name, d.Description, d.IsAvailable);
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<Equipment>> UpdateEquipmentAsync(int id, string? code, string? name, string? description, CancellationToken cancellationToken = default)
@@ -134,7 +139,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
             {
                 var d = await response.Content.ReadFromJsonAsync<ApiEquipmentDto>(JsonOptions, cancellationToken);
                 return new Equipment(d!.Id, d.EquipmentCode, d.Name, d.Description, d.IsAvailable);
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<List<Student>>> GetStudentsAsync(string? search = null, CancellationToken cancellationToken = default)
@@ -173,7 +179,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
             {
                 var d = await response.Content.ReadFromJsonAsync<ApiStudentDto>(JsonOptions, cancellationToken);
                 return new Student(d!.Id, d.StudentNumber, d.FullName, d.IsEligible, d.Contact);
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<Student>> UpdateStudentAsync(int id, string? studentNumber, string? fullName, string? contact, CancellationToken cancellationToken = default)
@@ -185,7 +192,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
             {
                 var d = await response.Content.ReadFromJsonAsync<ApiStudentDto>(JsonOptions, cancellationToken);
                 return new Student(d!.Id, d.StudentNumber, d.FullName, d.IsEligible, d.Contact);
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<Student>> SetStudentEligibilityAsync(int id, bool isEligible, CancellationToken cancellationToken = default)
@@ -197,7 +205,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
             {
                 var d = await response.Content.ReadFromJsonAsync<ApiStudentDto>(JsonOptions, cancellationToken);
                 return new Student(d!.Id, d.StudentNumber, d.FullName, d.IsEligible, d.Contact);
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<Borrowing>> CreateBorrowingAsync(int studentId, int equipmentId, DateTime expectedReturnDate, CancellationToken cancellationToken = default)
@@ -215,7 +224,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
             {
                 var d = await response.Content.ReadFromJsonAsync<ApiBorrowingDto>(JsonOptions, cancellationToken);
                 return MapBorrowing(d!);
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<IReadOnlyList<Borrowing>>> CheckoutMultipleAsync(int studentId, IReadOnlyList<int> equipmentIds, DateTime expectedReturnDate, CancellationToken cancellationToken = default)
@@ -234,7 +244,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
                 var doc = await response.Content.ReadFromJsonAsync<ApiCheckoutResponse>(JsonOptions, cancellationToken);
                 var list = (doc?.Borrowings ?? new List<ApiBorrowingDto>()).Select(MapBorrowing).ToList();
                 return (IReadOnlyList<Borrowing>)list;
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<Borrowing>> ReturnBorrowingAsync(int id, CancellationToken cancellationToken = default)
@@ -245,7 +256,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
             {
                 var d = await response.Content.ReadFromJsonAsync<ApiBorrowingDto>(JsonOptions, cancellationToken);
                 return MapBorrowing(d!);
-            });
+            },
+            isMutating: true);
     }
 
     public async Task<ClientResult<List<ActiveBorrowingDetails>>> GetActiveBorrowingsAsync(CancellationToken cancellationToken = default)
@@ -270,7 +282,14 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
 
     public async Task<ClientResult<List<BorrowingRecordDetails>>> SearchBorrowingsAsync(BorrowingSearchQuery query, CancellationToken cancellationToken = default)
     {
-        var url = $"/api/v1/borrowings?status={query.StatusFilter}&sort={query.SortField}&direction={query.SortDirection}";
+        var sortParam = query.SortField == BorrowingSortField.ExpectedReturnDate
+            ? "expectedReturnDate"
+            : "borrowedDate";
+        var directionParam = query.SortDirection == SortDirection.Descending
+            ? "desc"
+            : "asc";
+
+        var url = $"/api/v1/borrowings?status={query.StatusFilter}&sort={sortParam}&direction={directionParam}";
         if (!string.IsNullOrWhiteSpace(query.SearchText))
             url += $"&search={Uri.EscapeDataString(query.SearchText.Trim())}";
 
@@ -310,7 +329,8 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
 
     private static async Task<ClientResult<T>> SendAsync<T>(
         Func<Task<HttpResponseMessage>> sendFunc,
-        Func<HttpResponseMessage, Task<T>> parseFunc)
+        Func<HttpResponseMessage, Task<T>> parseFunc,
+        bool isMutating = false)
     {
         try
         {
@@ -323,6 +343,14 @@ public class EquipmentBorrowingApiClient : IEquipmentBorrowingApiClient
 
             var errorMsg = await ReadErrorAsync(response);
             return ClientResult<T>.HttpError(response.StatusCode, errorMsg);
+        }
+        catch (TaskCanceledException) when (isMutating)
+        {
+            return ClientResult<T>.UnknownOutcome();
+        }
+        catch (IOException) when (isMutating)
+        {
+            return ClientResult<T>.UnknownOutcome();
         }
         catch (HttpRequestException)
         {

@@ -479,6 +479,8 @@ public class Lab6EdgeCaseAndIntegrityTests
         Assert.Null(writeResult.StatusCode);
 
         // Must explicitly identify an unknown commit outcome (not claim rollback!)
+        Assert.True(writeResult.IsUnknownOutcome);
+        Assert.False(writeResult.IsUnreachable);
         Assert.Contains("unknown", writeResult.Message, StringComparison.OrdinalIgnoreCase);
 
         // Fresh independent PostgreSQL read proves the commit actually succeeded all-or-nothing
